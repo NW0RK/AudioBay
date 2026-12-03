@@ -38,9 +38,18 @@ fun SettingsScreen() {
     val keyError by vm.keyError.collectAsStateWithLifecycle()
     val keyFailure by vm.keyFailure.collectAsStateWithLifecycle()
     val keySaved by vm.keySaved.collectAsStateWithLifecycle()
+    val torBoxConfigured by vm.torBoxConfigured.collectAsStateWithLifecycle()
+    val torBoxEnabled by vm.torBoxEnabled.collectAsStateWithLifecycle()
+    val torBoxBusy by vm.torBoxBusy.collectAsStateWithLifecycle()
+    val torBoxSaved by vm.torBoxSaved.collectAsStateWithLifecycle()
+    val torBoxFailure by vm.torBoxFailure.collectAsStateWithLifecycle()
+    val torBoxStatus by vm.torBoxStatus.collectAsStateWithLifecycle()
     // Credentials must not enter saved instance state or be displayed after saving.
     var apiKey by remember { mutableStateOf("") }
+    var torBoxKey by remember { mutableStateOf("") }
     LaunchedEffect(keySaved) { if (keySaved) apiKey = "" }
+    LaunchedEffect(torBoxSaved) { if (torBoxSaved) torBoxKey = "" }
+    LaunchedEffect(Unit) { vm.checkTorBox() }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text(stringResource(R.string.nav_settings)) })
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -77,6 +86,9 @@ fun SettingsScreen() {
                 onChange = { apiKey = it }, onSave = { vm.saveApiKey(apiKey) },
                 onRemove = { vm.saveApiKey("") })
             SearchFormattingSettingsCard(formatSearch, formatSearchSaveFailed, vm::setFormatSearchResults)
+            TorBoxSettingsCard(torBoxKey, torBoxConfigured, torBoxEnabled, torBoxBusy, torBoxSaved, torBoxFailure, torBoxStatus,
+                onChange = { torBoxKey = it }, onSave = { vm.saveTorBoxKey(torBoxKey, verify = true) },
+                onRemove = { torBoxKey = ""; vm.saveTorBoxKey("", verify = false) }, onToggle = vm::setTorBoxEnabled)
             TextButton(shape = MaterialTheme.shapes.small, onClick = vm::clearRecommendationHistory) { Text(stringResource(R.string.discovery_clear)) }
             if (historyClearFailed) Text(stringResource(R.string.discovery_failed), color = MaterialTheme.colorScheme.error)
             AppUpdateSettings()

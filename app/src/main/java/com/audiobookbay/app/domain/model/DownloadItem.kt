@@ -28,12 +28,19 @@ data class DownloadItem(
     val destinationTreeUri: String? = null,
     val publishedFolderUri: String? = null,
     val publicationProgress: Float = 0f,
+    val engine: DownloadEngine = DownloadEngine.BUILT_IN,
 )
+
+/** Which acquisition engine owns a download. TorBox fetches on its servers, then serves files over HTTPS. */
+enum class DownloadEngine { BUILT_IN, TORBOX }
 
 enum class DownloadStatus {
     QUEUED,
     CHECKING,
     DOWNLOADING,
+
+    /** TorBox is still fetching the torrent on its servers before files can be downloaded. */
+    PREPARING,
     PAUSED,
     PUBLISHING,
     PUBLICATION_FAILED,

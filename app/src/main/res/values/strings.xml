@@ -45,6 +45,7 @@
     <string name="select_files_hint">Choose the tracks to download. Other files in the torrent are skipped.</string>
     <string name="apply">Apply</string>
     <string name="download_queued">Finding peers and metadata</string>
+    <string name="download_preparing_torbox">TorBox is preparing this book</string>
     <string name="download_checking">Checking files</string>
     <string name="download_downloading">Downloading</string>
     <string name="download_paused">Paused</string>
@@ -222,4 +223,24 @@
     <string name="ai_search_format_save_error">Could not save this setting. Try again.</string>
     <string name="ai_search_format_progress">Formatting book names…</string>
     <string name="ai_search_format_failed">Some names could not be formatted. Original names are kept.</string>
+    <string name="torbox_section">TorBox downloads</string>
+    <string name="torbox_description">TorBox fetches the torrent on its servers and this app copies the finished audio into your audiobook folder. TorBox sees the torrents you download, and downloads count against your TorBox plan. Your key is encrypted on this device and excluded from backups.</string>
+    <string name="torbox_key_label">TorBox API key</string>
+    <string name="torbox_key_configured">Your TorBox key is saved on this device.</string>
+    <string name="torbox_key_missing">No TorBox key saved.</string>
+    <string name="torbox_key_save">Save key</string>
+    <string name="torbox_key_remove">Remove key</string>
+    <string name="torbox_key_saved">TorBox key updated.</string>
+    <string name="torbox_key_format_error">Paste only the API key from your TorBox settings page. Remove any label or spaces inside the key.</string>
+    <string name="torbox_checking">Checking your TorBox account…</string>
+    <string name="torbox_ready">Signed in to the %1$s. Plan renews: %2$s.</string>
+    <string name="torbox_ready_no_expiry">Signed in to the %1$s.</string>
+    <string name="torbox_invalid_key">TorBox rejected this key. Copy it again from your TorBox settings page.</string>
+    <string name="torbox_unreachable">Could not reach TorBox. Check your connection and check again.</string>
+    <string name="torbox_enable_title">Download via TorBox</string>
+    <string name="torbox_enable_description">New downloads use TorBox. Downloads already in the queue keep the method they started with.</string>
+    <string name="torbox_enable_needs_key">Add your TorBox key to switch this on.</string>
+    <string name="torbox_enable_failed">Could not change the download method. Try again.</string>
+    <string name="torbox_prepare_hint">TorBox is fetching this book on its servers. Downloading starts here automatically when it is ready. This can take a while for books TorBox has not seen before.</string>
+    <string name="torbox_engine_label">TorBox</string>
 </resources>

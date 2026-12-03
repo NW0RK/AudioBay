@@ -10,16 +10,17 @@ import androidx.core.app.ServiceCompat
 import com.audiobookbay.app.R
 import com.audiobookbay.app.di.IoDispatcher
 import com.audiobookbay.app.domain.model.DownloadStatus
-import com.audiobookbay.app.torrent.TorrentDownloadManagerImpl
+import com.audiobookbay.app.torrent.DownloadManagerRouter
 import com.audiobookbay.app.ui.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class TorrentDownloadService : Service() {
-    @Inject lateinit var manager: TorrentDownloadManagerImpl
+    @Inject lateinit var manager: DownloadManagerRouter
     @Inject @IoDispatcher lateinit var io: CoroutineDispatcher
     private var stoppingBecauseIdle = false
     private var lastStartId = 0
@@ -37,8 +38,15 @@ class TorrentDownloadService : Service() {
             manager.observeDownloads().collect { downloads ->
                 val active = downloads.filter { it.status in ACTIVE_STATUSES }
                 if (active.isEmpty()) {
-                    stoppingBecauseIdle = true
-                    stopSelfResult(lastStartId)
+                    // A download that has just been saved may not have registered its transfer yet,
+                    // so confirm the queue really is idle before stopping the foreground service.
+                    val becameActive = withTimeoutOrNull(2000) {
+                        manager.observeDownloads().first { queued -> queued.any { it.status in ACTIVE_STATUSES } }
+                    } != null
+                    if (!becameActive) {
+                        stoppingBecauseIdle = true
+                        stopSelfResult(lastStartId)
+                    }
                 } else if (active.all { it.status == DownloadStatus.WAITING_FOR_WIFI }) {
                     notifications.notify(NOTIFICATION_ID, notification(getString(R.string.download_waiting_wifi)))
                 } else {
@@ -93,7 +101,7 @@ class TorrentDownloadService : Service() {
         const val NOTIFICATION_ID = 1001
         private val ACTIVE_STATUSES = setOf(
             DownloadStatus.QUEUED, DownloadStatus.CHECKING, DownloadStatus.DOWNLOADING,
-            DownloadStatus.PUBLISHING, DownloadStatus.WAITING_FOR_WIFI,
+            DownloadStatus.PREPARING, DownloadStatus.PUBLISHING, DownloadStatus.WAITING_FOR_WIFI,
         )
         fun start(context: Context) { context.startForegroundService(Intent(context, TorrentDownloadService::class.java)) }
         fun stop(context: Context) { context.stopService(Intent(context, TorrentDownloadService::class.java)) }

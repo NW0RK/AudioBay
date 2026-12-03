@@ -107,6 +107,9 @@ fun DownloadsScreen(onBrowse: () -> Unit = {}) {
                                 Text(download.title, style = MaterialTheme.typography.titleLarge)
                                 download.author?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 com.audiobookbay.app.ui.components.DownloadStatusBadge(download.status)
+                                if (download.engine == DownloadEngine.TORBOX && download.status == DownloadStatus.PREPARING) {
+                                    Text(stringResource(R.string.torbox_prepare_hint), style = MaterialTheme.typography.bodySmall)
+                                }
                                 val publishing = download.status in setOf(DownloadStatus.PUBLISHING, DownloadStatus.PUBLICATION_FAILED)
                                 val completed = download.status in setOf(DownloadStatus.COMPLETED, DownloadStatus.SEEDING) && download.publishedFolderUri != null
                                 if (!completed) com.audiobookbay.app.ui.components.DownloadProgress(download)
@@ -118,6 +121,12 @@ fun DownloadsScreen(onBrowse: () -> Unit = {}) {
                                     }
                                 }
                                 if (download.status == DownloadStatus.PUBLICATION_FAILED) Text(stringResource(R.string.publication_retry_hint))
+                                download.errorMessage?.let { message ->
+                                    if (download.status == DownloadStatus.ERROR) {
+                                        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                    }
+                                }
                                 if (completed) Text(vm.folderLabel(download.publishedFolderUri), style = MaterialTheme.typography.bodySmall)
                                 if (itemBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                                 if (download.infoHash in queueErrors) Text(stringResource(R.string.queue_action_failed), color = MaterialTheme.colorScheme.error,
@@ -126,7 +135,7 @@ fun DownloadsScreen(onBrowse: () -> Unit = {}) {
                                     when {
                                         download.status in setOf(DownloadStatus.PAUSED, DownloadStatus.ERROR, DownloadStatus.PUBLICATION_FAILED, DownloadStatus.WAITING_FOR_WIFI) || (download.status == DownloadStatus.COMPLETED && download.publishedFolderUri == null) ->
                                             TextButton(shape = MaterialTheme.shapes.small, onClick = { vm.resume(download) }, enabled = !itemBusy) { Text(stringResource(if (download.status == DownloadStatus.PUBLICATION_FAILED) R.string.retry_saving else R.string.resume)) }
-                                        download.status in setOf(DownloadStatus.QUEUED, DownloadStatus.CHECKING, DownloadStatus.DOWNLOADING) ->
+                                        download.status in setOf(DownloadStatus.QUEUED, DownloadStatus.CHECKING, DownloadStatus.DOWNLOADING, DownloadStatus.PREPARING) ->
                                             TextButton(shape = MaterialTheme.shapes.small, onClick = { vm.pause(download.infoHash) }, enabled = !itemBusy) { Text(stringResource(R.string.pause)) }
                                     }
                                     download.publishedFolderUri?.let { uri ->
@@ -139,7 +148,7 @@ fun DownloadsScreen(onBrowse: () -> Unit = {}) {
                                         var menu by remember { mutableStateOf(false) }
                                         IconButton(shape = MaterialTheme.shapes.small, onClick = { menu = true }) { Icon(androidx.compose.material.icons.Icons.Default.MoreVert, stringResource(R.string.more_actions)) }
                                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                            if (download.status in setOf(DownloadStatus.QUEUED, DownloadStatus.CHECKING, DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED, DownloadStatus.WAITING_FOR_WIFI, DownloadStatus.ERROR)) {
+                                            if (download.status in setOf(DownloadStatus.QUEUED, DownloadStatus.CHECKING, DownloadStatus.DOWNLOADING, DownloadStatus.PREPARING, DownloadStatus.PAUSED, DownloadStatus.WAITING_FOR_WIFI, DownloadStatus.ERROR)) {
                                                 DropdownMenuItem(text = { Text(stringResource(R.string.select_files)) }, enabled = !itemBusy, onClick = { menu = false; vm.showFiles(download) })
                                             }
                                             DropdownMenuItem(text = { Text(stringResource(R.string.remove_queue_only)) }, enabled = !itemBusy, onClick = { menu = false; if (completed) vm.cancel(download.infoHash) else removal = download })
@@ -198,6 +207,7 @@ fun DownloadsScreen(onBrowse: () -> Unit = {}) {
 
 internal fun statusLabel(status: DownloadStatus): Int = when (status) {
     DownloadStatus.QUEUED -> R.string.download_queued
+    DownloadStatus.PREPARING -> R.string.download_preparing_torbox
     DownloadStatus.CHECKING -> R.string.download_checking
     DownloadStatus.DOWNLOADING -> R.string.download_downloading
     DownloadStatus.PAUSED -> R.string.download_paused

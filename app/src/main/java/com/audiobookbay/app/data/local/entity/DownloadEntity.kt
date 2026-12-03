@@ -2,6 +2,7 @@ package com.audiobookbay.app.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.audiobookbay.app.domain.model.DownloadEngine
 import com.audiobookbay.app.domain.model.DownloadItem
 import com.audiobookbay.app.domain.model.DownloadStatus
 
@@ -28,6 +29,7 @@ data class DownloadEntity(
     val destinationTreeUri: String? = null,
     val publishedFolderUri: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "0") val publicationProgress: Float = 0f,
+    @androidx.room.ColumnInfo(defaultValue = "BUILT_IN") val engine: String = "BUILT_IN",
 ) {
     fun toDomain(): DownloadItem = DownloadItem(
         id = id,
@@ -49,5 +51,6 @@ data class DownloadEntity(
         completedTimestamp = completedTimestamp,
         author = author, destinationTreeUri = destinationTreeUri,
         publishedFolderUri = publishedFolderUri, publicationProgress = publicationProgress,
+        engine = runCatching { DownloadEngine.valueOf(engine) }.getOrDefault(DownloadEngine.BUILT_IN),
     )
 }

@@ -165,7 +165,6 @@ class TorrentDownloadManagerImpl @Inject constructor(
             if (records.values.none { it.item.status in ACTIVE_STATUSES }) shutdownLocked()
         }
     }
-
     private suspend fun shutdownLocked() {
         publications.values.forEach { it.cancel() }
         publications.clear()
@@ -331,10 +330,12 @@ class TorrentDownloadManagerImpl @Inject constructor(
     override fun observeDownloads(): Flow<List<DownloadItem>> = combine(dao.observeAllDownloads(), runtimeItems) { rows, runtime ->
         val items = rows.associate { it.infoHash to it.toDomain() }.toMutableMap()
         runtime.forEach { (hash, item) -> if (item == null) items.remove(hash) else items[hash] = item }
-        items.values.sortedByDescending { it.addedTimestamp }.map(::visibleState)
+        items.values.filter { it.engine == DownloadEngine.BUILT_IN }
+            .sortedByDescending { it.addedTimestamp }.map(::visibleState)
     }
     override fun observeDownload(infoHash: String): Flow<DownloadItem?> = combine(dao.observeDownloadByInfoHash(infoHash), runtimeItems) { row, runtime ->
-        (if (runtime.containsKey(infoHash)) runtime[infoHash] else row?.toDomain())?.let(::visibleState)
+        val item = (if (runtime.containsKey(infoHash)) runtime[infoHash] else row?.toDomain())
+        item?.takeIf { it.engine == DownloadEngine.BUILT_IN }?.let(::visibleState)
     }
 
     private fun visibleState(item: DownloadItem): DownloadItem = when {
@@ -540,6 +541,7 @@ class TorrentDownloadManagerImpl @Inject constructor(
 
     private fun stagingRoots(): List<File> = listOfNotNull(
         File(context.filesDir, "torrent-staging").canonicalFile,
+        File(context.filesDir, "torbox-staging").canonicalFile,
         context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "torrents").canonicalFile },
     )
 
@@ -567,7 +569,7 @@ class TorrentDownloadManagerImpl @Inject constructor(
         dao.upsertDownload(DownloadEntity(item.id, item.audiobookId, item.title, item.infoHash, item.destinationPath,
             item.status.name, item.progress, item.bytesDownloaded, item.totalBytes, item.downloadSpeedBytesPerSec,
             item.uploadSpeedBytesPerSec, item.seeders, item.peers, item.etaSeconds, item.errorMessage, item.addedTimestamp, item.completedTimestamp,
-            item.author, item.destinationTreeUri, item.publishedFolderUri, item.publicationProgress))
+            item.author, item.destinationTreeUri, item.publishedFolderUri, item.publicationProgress, item.engine.name))
         records[item.infoHash] = saved
     }
 

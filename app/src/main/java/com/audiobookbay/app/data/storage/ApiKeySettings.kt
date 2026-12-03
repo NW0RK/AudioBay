@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -27,9 +28,31 @@ class ApiKeySaveException(val failure: ApiKeyFailure) : Exception(failure.name)
 @Singleton
 class ApiKeySettings @Inject constructor(
     @ApplicationContext context: Context,
-    @IoDispatcher private val io: CoroutineDispatcher,
+    @IoDispatcher io: CoroutineDispatcher,
+) : EncryptedCredential(context, io, file = "gemini-key", alias = "audiobay-gemini") {
+    override fun normalize(input: String): String = normalizeApiKey(input)
+}
+
+/**
+ * The TorBox API key grants full account access, so it gets the same treatment as the Gemini key:
+ * Keystore-wrapped AES-GCM, private no-backup storage and no logging of its value.
+ */
+@Singleton
+class TorBoxKeySettings @Inject constructor(
+    @ApplicationContext context: Context,
+    @IoDispatcher io: CoroutineDispatcher,
+) : EncryptedCredential(context, io, file = "torbox-key", alias = "audiobay-torbox") {
+    override fun normalize(input: String): String = normalizeTorBoxKey(input)
+}
+
+/** Shared encrypted-at-rest credential handling for API keys. */
+abstract class EncryptedCredential(
+    context: Context,
+    private val io: CoroutineDispatcher,
+    file: String,
+    private val alias: String,
 ) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "gemini-key"))
+    private val file = AtomicFile(File(context.noBackupFilesDir, file))
     private val mutex = Mutex()
     private var value = ""
     private val _configured = MutableStateFlow(false)
@@ -37,19 +60,22 @@ class ApiKeySettings @Inject constructor(
     private val loaded = CoroutineScope(SupervisorJob() + io).launch {
         mutex.withLock {
             value = try {
-                decrypt(file.readFully())
+                decrypt(readFully(this@EncryptedCredential.file))
             } catch (_: Exception) { "" }
             _configured.value = value.isNotBlank()
         }
     }
+
+    /** Validates and canonicalises a pasted credential; throws [IllegalArgumentException] when unusable. */
+    protected abstract fun normalize(input: String): String
 
     suspend fun key(): String = withContext(io) {
         loaded.join()
         mutex.withLock { value }
     }
 
-    suspend fun save(input: String) = withContext(io) {
-        val key = try { normalizeApiKey(input) }
+    suspend fun save(input: String): Unit = withContext(io) {
+        val key = try { normalize(input) }
         catch (_: IllegalArgumentException) { throw ApiKeySaveException(ApiKeyFailure.FORMAT) }
         loaded.join()
         mutex.withLock {
@@ -74,6 +100,9 @@ class ApiKeySettings @Inject constructor(
         }
     }
 
+    private fun readFully(file: AtomicFile): ByteArray =
+        ByteArrayInputStream(file.readFully()).use { it.readBytes() }
+
     private fun decrypt(bytes: ByteArray): String {
         require(bytes.size > 28)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -84,12 +113,12 @@ class ApiKeySettings @Inject constructor(
     private fun secret(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         // Look up an existing key only after checking its alias; create first-use keys explicitly.
-        if (store.containsAlias("audiobay-gemini")) {
-            (store.getKey("audiobay-gemini", null) as? SecretKey)?.let { return it }
+        if (store.containsAlias(alias)) {
+            (store.getKey(alias, null) as? SecretKey)?.let { return it }
             throw java.security.KeyStoreException("Credential key is unavailable")
         }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder("audiobay-gemini",
+            init(KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -100,7 +129,7 @@ class ApiKeySettings @Inject constructor(
 
 private fun verifiedReplace(file: AtomicFile, bytes: ByteArray) = VerifiedReplacement.replace(
     bytes,
-    read = { if (file.baseFile.exists()) file.readFully() else null },
+    read = { if (file.baseFile.exists()) ByteArrayInputStream(file.readFully()).use { it.readBytes() } else null },
     write = { content ->
         if (content == null) file.delete() else {
             val output = file.startWrite()
@@ -115,8 +144,9 @@ private fun verifiedReplace(file: AtomicFile, bytes: ByteArray) = VerifiedReplac
     },
 )
 
+private fun String.cleanEdges() = trim { it.isWhitespace() || it == '\uFEFF' || it == '\u200B' }
+
 internal fun normalizeApiKey(input: String): String {
-    fun String.cleanEdges() = trim { it.isWhitespace() || it == '\uFEFF' || it == '\u200B' }
     val trimmed = input.cleanEdges()
     val key = if (trimmed.length >= 2 && trimmed.first() == trimmed.last() && trimmed.first() in "\"'") {
         trimmed.substring(1, trimmed.lastIndex).cleanEdges()
@@ -124,6 +154,22 @@ internal fun normalizeApiKey(input: String): String {
     return key.also {
         // Preserve dotted credentials unchanged for Google to validate.
         require(it.length <= 512 && it.all { char -> char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '-' || char == '_' || char == '.' }) {
+            "Invalid API key"
+        }
+    }
+}
+
+/** TorBox keys are UUID-shaped; a pasted "Bearer " prefix or quotes are stripped instead of rejected. */
+internal fun normalizeTorBoxKey(input: String): String {
+    val unquoted = input.cleanEdges().let { trimmed ->
+        if (trimmed.length >= 2 && trimmed.first() == trimmed.last() && trimmed.first() in "\"'") {
+            trimmed.substring(1, trimmed.lastIndex).cleanEdges()
+        } else trimmed
+    }
+    val key = unquoted.removePrefix("Bearer ").removePrefix("bearer ").trim().cleanEdges()
+    if (key.isEmpty()) return "" // Clearing the stored key is always allowed.
+    return key.also {
+        require(it.length <= 128 && it.all { char -> char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '-' || char == '_' }) {
             "Invalid API key"
         }
     }
